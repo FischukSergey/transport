@@ -26,6 +26,8 @@ from tests.domain.data import (
     FILE_TARIFF_OLD,
     JULY,
     NOT_APPLIED_BASE,
+    SAME_GROUP_BASE,
+    SAME_GROUP_CARRY,
     SECOND_STEP_BASE,
     SECOND_STEP_CARRY,
     SECOND_STEP_PLAIN_BASE,
@@ -37,6 +39,7 @@ from tests.domain.data import (
     TARIFF_G5_FIRST,
     TARIFF_G5_SECOND,
     TARIFF_G6_FIRST,
+    TARIFF_G6_SECOND,
     TARIFF_G7_FIRST,
     TRANSITION_HALF_VOLUME,
     TRANSITION_NEGATIVE_SURCHARGE,
@@ -78,8 +81,17 @@ def _month(
     tariff_old,
     tariff_new,
     surcharge=None,
+    group_new=None,
 ) -> TransitionMonth:
-    return TransitionMonth(volume, VOLUME_ZERO, VOLUME_ZERO, tariff_old, tariff_new, surcharge)
+    return TransitionMonth(
+        volume,
+        VOLUME_ZERO,
+        VOLUME_ZERO,
+        tariff_old,
+        tariff_new,
+        surcharge,
+        group_new,
+    )
 
 
 def _charges(prior: list[TransitionMonth], months: list[TransitionMonth], **kwargs):
@@ -206,9 +218,9 @@ def test_overlimit_stays_on_the_new_tariff() -> None:
 
 def test_second_cheaper_group_starts_a_new_transition() -> None:
     months = [
-        _month(SECOND_STEP_VOLUME, TARIFF_G7_FIRST, TARIFF_G6_FIRST),
-        _month(SECOND_STEP_VOLUME, TARIFF_G7_FIRST, TARIFF_G5_FIRST),
-        _month(SECOND_STEP_VOLUME, TARIFF_G7_FIRST, TARIFF_G5_FIRST),
+        _month(SECOND_STEP_VOLUME, TARIFF_G7_FIRST, TARIFF_G6_FIRST, group_new=Group.G6),
+        _month(SECOND_STEP_VOLUME, TARIFF_G7_FIRST, TARIFF_G5_FIRST, group_new=Group.G5),
+        _month(SECOND_STEP_VOLUME, TARIFF_G7_FIRST, TARIFF_G5_FIRST, group_new=Group.G5),
     ]
     first, second, plain = _charges([], months)
     assert first.applied is True
@@ -223,6 +235,22 @@ def test_second_cheaper_group_starts_a_new_transition() -> None:
     assert plain.tariff == TARIFF_G5_FIRST
     assert plain.charges is not None
     assert plain.charges.base == SECOND_STEP_PLAIN_BASE
+
+
+def test_same_group_keeps_the_plain_tariff_when_the_rate_changes() -> None:
+    months = [
+        _month(SECOND_STEP_VOLUME, TARIFF_G7_FIRST, TARIFF_G6_FIRST, group_new=Group.G6),
+        _month(SECOND_STEP_VOLUME, TARIFF_G7_FIRST, TARIFF_G6_SECOND, group_new=Group.G6),
+    ]
+    first, second = _charges([], months)
+    assert first.applied is True
+    assert first.tariff == TARIFF_G6_FIRST
+    assert second.applied is True
+    assert second.trace is not None
+    assert second.trace.carry == SAME_GROUP_CARRY
+    assert second.tariff == TARIFF_G6_SECOND
+    assert second.charges is not None
+    assert second.charges.base == SAME_GROUP_BASE
 
 
 def test_positive_switch_tariff_is_applied_once() -> None:

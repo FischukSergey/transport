@@ -30,6 +30,7 @@ from transport.storage.repository import (
     insert_group_transitions,
     planned_month_rows,
     point_by_code,
+    point_consumer_id,
     point_consumer_kind,
     points_with_fact,
     save_monthly_fact,
@@ -261,11 +262,14 @@ def _deduct_cap(
     month: int,
     fact: Decimal,
 ) -> Decimal:
-    """База вычета 10 %. В декабре это факт года, до него — годовой план."""
+    """База вычета 10 %. В декабре это факт года, до него — годовой план текущего потребителя."""
     if month == _YEAR_END_MONTH:
         return fact
+    consumer_id = point_consumer_id(connection, point_id)
+    if consumer_id is None:
+        return Decimal(0)
     return sum(
-        (Decimal(volume) for volume in annual_volumes(connection, point_id, year)),
+        (Decimal(volume) for volume in annual_volumes(connection, point_id, year, consumer_id)),
         Decimal(0),
     )
 

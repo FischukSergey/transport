@@ -632,6 +632,7 @@ def _transition_month(month: SnapshotMonth) -> TransitionMonth:
         month.tariff,
         month.tariff_new,
         month.surcharge_rate,
+        month.group_new,
     )
 
 

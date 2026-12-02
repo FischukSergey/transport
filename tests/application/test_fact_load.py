@@ -51,6 +51,7 @@ from tests.ingest.fact_data import (
     LO_VOLUME,
     MISMATCH_NAME,
     MONTH,
+    MOVED_POINT,
     NAME,
     NEW_CONSUMER,
     NEW_CONTRACT,
@@ -61,6 +62,10 @@ from tests.ingest.fact_data import (
     OBLAST_NAME,
     OVER_110,
     OVER_150,
+    OWNER_CODE,
+    OWNER_CONTRACT,
+    OWNER_NAME,
+    OWNER_VOLUME,
     PARSED_LINES,
     PLAN_NAME,
     PLAN_VOLUME,
@@ -70,6 +75,10 @@ from tests.ingest.fact_data import (
     POINT_OK,
     POINT_PLAN,
     POINT_ZERO,
+    PREVIOUS_CODE,
+    PREVIOUS_CONTRACT,
+    PREVIOUS_NAME,
+    PREVIOUS_VOLUME,
     REGION_CODE,
     REGION_NAME,
     REPLACEMENT_VOLUME,
@@ -90,6 +99,7 @@ from transport.domain.month import ConsumerKind
 from transport.ingest.fact import read_month_fact
 from transport.storage.database import open_database
 from transport.storage.repository import (
+    edit_point,
     save_annual_plan,
     save_consumer,
     save_contract,
@@ -189,6 +199,50 @@ def test_fact_load_lists_points_that_change_group(tmp_path: Path) -> None:
         assert _count(connection, "SELECT COUNT(*) FROM run") == EMPTY_RUNS
     finally:
         connection.close()
+
+
+def test_previous_buyer_volume_does_not_change_the_group(tmp_path: Path) -> None:
+    connection = open_database(tmp_path / "moved.sqlite")
+    try:
+        region_id = save_region(connection, code=REGION_CODE, name=REGION_NAME)
+        previous = _consumer(connection, region_id, PREVIOUS_CODE, PREVIOUS_NAME)
+        owner = _consumer(connection, region_id, OWNER_CODE, OWNER_NAME)
+        previous_contract = _contract(connection, previous, PREVIOUS_CONTRACT)
+        owner_contract = _contract(connection, owner, OWNER_CONTRACT)
+        point_id = _point(connection, previous_contract, MOVED_POINT, ADDRESS)
+        _group_row(connection, point_id, CROSS_FROM)
+        _prior_fact(
+            connection,
+            previous_contract,
+            point_id,
+            JANUARY,
+            PREVIOUS_VOLUME,
+            ZERO_VOLUME,
+            ZERO_VOLUME,
+        )
+        edit_point(
+            connection,
+            point_id=point_id,
+            contract_id=owner_contract,
+            code=MOVED_POINT,
+            address=ADDRESS,
+            on=SIGNED_ON,
+        )
+        load_month_fact(
+            connection,
+            _transition_book(tmp_path, TITLE, _owner_rows()),
+        )
+        assert _transition(connection, MONTH, MOVED_POINT) is None
+        assert _group(connection, point_id) == CROSS_FROM.value
+    finally:
+        connection.close()
+
+
+def _owner_rows() -> tuple[tuple[object, ...], ...]:
+    return (
+        _buyer(1, OWNER_NAME, OWNER_CONTRACT),
+        _city(OWNER_CONTRACT, ADDRESS, MOVED_POINT, OWNER_VOLUME, ZERO_VOLUME, ZERO_VOLUME),
+    )
 
 
 def _transition_directory(connection) -> tuple[int, int, int]:

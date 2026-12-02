@@ -604,12 +604,23 @@ def points_with_fact(connection: sqlite3.Connection, year: int, month: int) -> l
 def fact_volumes_through(
     connection: sqlite3.Connection, point_id: int, year: int, month: int
 ) -> list[tuple[str, str, str]]:
-    """Объём и два сверхлимита точки по всем договорам. Сумму считает вызывающий."""
+    """Объём и два сверхлимита точки. Сумму считает вызывающий.
+
+    Берутся договоры потребителя, которому точка принадлежит сейчас.
+    Факт прежнего покупателя на той же точке в сумму не входит.
+    """
     rows = connection.execute(
         """
-        SELECT volume, overlimit_110, overlimit_150
+        SELECT monthly_fact.volume, monthly_fact.overlimit_110, monthly_fact.overlimit_150
         FROM monthly_fact
-        WHERE point_id = ? AND year = ? AND month <= ? AND row_kind = 'month'
+        JOIN contract AS fact_contract ON fact_contract.id = monthly_fact.contract_id
+        JOIN point ON point.id = monthly_fact.point_id
+        JOIN contract AS owner ON owner.id = point.contract_id
+        WHERE monthly_fact.point_id = ?
+          AND monthly_fact.year = ?
+          AND monthly_fact.month <= ?
+          AND monthly_fact.row_kind = 'month'
+          AND fact_contract.consumer_id = owner.consumer_id
         """,
         (point_id, year, month),
     ).fetchall()
@@ -744,6 +755,22 @@ def group_on(connection: sqlite3.Connection, point_id: int, on: date) -> str | N
     if row is None:
         return None
     return str(row[0])
+
+
+def point_consumer_id(connection: sqlite3.Connection, point_id: int) -> int | None:
+    """Потребитель, на чьём договоре точка числится сейчас."""
+    row = connection.execute(
+        """
+        SELECT contract.consumer_id
+        FROM point
+        JOIN contract ON contract.id = point.contract_id
+        WHERE point.id = ?
+        """,
+        (point_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    return int(row[0])
 
 
 def point_consumer_kind(connection: sqlite3.Connection, point_id: int) -> str | None:
@@ -1339,12 +1366,33 @@ def planned_month_rows(
     return [(str(number), str(code), str(name), str(volume)) for number, code, name, volume in rows]
 
 
-def annual_volumes(connection: sqlite3.Connection, point_id: int, year: int) -> list[str]:
-    """Годовые объёмы точки по всем договорам. Сумму считает вызывающий, без REAL."""
-    rows = connection.execute(
-        "SELECT volume FROM annual_plan WHERE point_id = ? AND year = ?",
-        (point_id, year),
-    ).fetchall()
+def annual_volumes(
+    connection: sqlite3.Connection,
+    point_id: int,
+    year: int,
+    consumer_id: int | None = None,
+) -> list[str]:
+    """Годовые объёмы точки. Сумму считает вызывающий, без REAL.
+
+    Без потребителя — все договоры точки. С потребителем — только его договоры.
+    """
+    if consumer_id is None:
+        rows = connection.execute(
+            "SELECT volume FROM annual_plan WHERE point_id = ? AND year = ?",
+            (point_id, year),
+        ).fetchall()
+    else:
+        rows = connection.execute(
+            """
+            SELECT annual_plan.volume
+            FROM annual_plan
+            JOIN contract ON contract.id = annual_plan.contract_id
+            WHERE annual_plan.point_id = ?
+              AND annual_plan.year = ?
+              AND contract.consumer_id = ?
+            """,
+            (point_id, year, consumer_id),
+        ).fetchall()
     return [str(row[0]) for row in rows]
 
 

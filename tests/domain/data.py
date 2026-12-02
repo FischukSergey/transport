@@ -68,6 +68,9 @@ SECOND_STEP_CARRY = Decimal("-60.70")
 SECOND_STEP_TARIFF = Decimal("1116.62")
 SECOND_STEP_BASE = Decimal("11166.20")
 SECOND_STEP_PLAIN_BASE = Decimal("11226.90")
+# Та же группа 6 во втором полугодии. Закрытый переход новой ставкой не открывается.
+SAME_GROUP_CARRY = VOLUME_ZERO
+SAME_GROUP_BASE = (SECOND_STEP_VOLUME * TARIFF_G6_SECOND).quantize(Decimal("0.01"))
 # Короткий прошлый объём 10 при месяце 40: тариф месяца смены сразу положительный.
 TRANSITION_POSITIVE_PRIOR = Decimal("10.000")
 TRANSITION_POSITIVE_VOLUME = Decimal("40.000")
